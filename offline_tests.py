@@ -58,6 +58,25 @@ class SurvivalStrategyTests(unittest.TestCase):
         self.assertEqual(set(state.board.legal_moves()), {"E", "W"})
         self.assertEqual(self.choose(state), "W")
 
+    def test_does_not_count_opponent_reachable_cells_as_safe_space(self):
+        # The northern route has a large region, but most of it is currently
+        # reachable by the visible opponent. The smaller southern room is safer.
+        open_cells = {
+            (4, 4), (3, 4), (2, 4), (1, 5), (1, 6),
+            (5, 4), (6, 4), (7, 4), (7, 3), (6, 3),
+        }
+        open_cells.update({
+            (0, 6), (0, 7), (0, 8), (1, 8), (2, 6), (2, 7), (2, 8),
+        })
+        blocked = {
+            (r, c) for r in range(9) for c in range(9)
+            if (r, c) not in open_cells
+        }
+        blocked.discard((1, 7))  # visible opponent position
+        state = make_state(pos=(4, 4), opp=(1, 7), obstacles=blocked)
+        self.assertEqual(set(state.board.legal_moves()), {"N", "S"})
+        self.assertEqual(self.choose(state), "S")
+
 
 if __name__ == "__main__":
     unittest.main()

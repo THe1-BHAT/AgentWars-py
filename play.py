@@ -88,6 +88,10 @@ def on_turn(
             if target is not None and target != current:
                 opponent_reach.add(target)
 
+    # Reachable territory is only useful for survival when the opponent
+    # cannot step onto it on this turn.
+    safe_open = known_open - opponent_reach
+
     def reachable_count(start: tuple[int, int]) -> int:
         # Moving leaves the current tile as a trail, so it cannot be counted
         # as a future destination.
@@ -99,7 +103,7 @@ def on_turn(
             pos = queue.popleft()
             for direction in DIRECTIONS:
                 target = board.simulate_move(direction, pos=pos)
-                if (target is None or target in blocked or target not in known_open
+                if (target is None or target in blocked or target not in safe_open
                         or target in seen):
                     continue
                 seen.add(target)
@@ -114,7 +118,7 @@ def on_turn(
         next_exits = 0
         for next_direction in DIRECTIONS:
             target = board.simulate_move(next_direction, pos=destination)
-            if (target is not None and target != current and target in known_open
+            if (target is not None and target != current and target in safe_open
                     and target not in board.trails):
                 next_exits += 1
         space = reachable_count(destination)
