@@ -131,7 +131,7 @@ def on_turn(
         return max(abs(coord[0] - state.placed.pos[0]),
                    abs(coord[1] - state.placed.pos[1])) <= 1
 
-    scored: list[tuple[tuple[int, int, int, int], Any]] = []
+    scored: list[tuple[tuple[int, int, int, int, int, int], Any]] = []
     for direction in legal:
         destination = board.simulate_move(direction)
         if destination is None:
@@ -140,16 +140,21 @@ def on_turn(
         # A contested move can leave us on the origin if the opponent also
         # reaches the destination; account for that possibility near a bomb.
         bomb_risk = int(in_blast(destination) or (contested and in_blast(current)))
-        next_exits = 0
+        actual_next_exits = 0
+        safe_next_exits = 0
         for next_direction in DIRECTIONS:
             target = board.simulate_move(next_direction, pos=destination)
-            if (target is not None and target != current and target != bomb_pos
-                    and target in safe_open
-                    and target not in board.trails):
-                next_exits += 1
+            if (target is None or target == current or target == bomb_pos
+                    or target not in known_open or target in board.trails):
+                continue
+            actual_next_exits += 1
+            if target in safe_open:
+                safe_next_exits += 1
         space = reachable_count(destination)
-        # Avoid a likely detonation first, then prefer unshared space and exits.
-        scored.append(((-bomb_risk, -contested, space, next_exits), direction))
+        # Avoid a likely detonation, then avoid zero-exit traps before applying
+        # the conservative opponent-reach penalty to non-trapped choices.
+        scored.append(((-bomb_risk, int(actual_next_exits > 0), -contested,
+                        space, safe_next_exits, actual_next_exits), direction))
 
     chosen = max(scored, key=lambda item: item[0])[1] if scored else legal[0]
     return move(chosen)  # type: ignore[arg-type]

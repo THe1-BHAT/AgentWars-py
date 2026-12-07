@@ -97,5 +97,13 @@ class SurvivalStrategyTests(unittest.TestCase):
         self.assertEqual(set(state.board.legal_moves()), {"E", "S"})
         self.assertEqual(self.choose(state), "S")
 
+    def test_preserves_a_contested_exit_over_guaranteed_dead_end(self):
+        open_cells = {(4, 4), (3, 4), (5, 4), (2, 5), (2, 3)}
+        blocked = {(r, c) for r in range(9) for c in range(9)
+                   if (r, c) not in open_cells}
+        state = make_state(pos=(4, 4), opp=(2, 5), obstacles=blocked)
+        self.assertEqual(set(state.board.legal_moves()), {"N", "S"})
+        self.assertEqual(self.choose(state), "N")
+
 if __name__ == "__main__":
     unittest.main()
