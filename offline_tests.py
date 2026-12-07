@@ -5,24 +5,26 @@ Run with: python3 -m unittest offline_tests
 
 import unittest
 
-from client import BoardState, TurnState
+from client import BoardState, PlacedBomb, TurnState
 from play import on_turn
 
 
-def make_state(pos=(4, 4), opp=None, obstacles=(), trails=(), observed=None):
+def make_state(pos=(4, 4), opp=None, obstacles=(), trails=(), observed=None,
+               placed=None, t=0):
     board = BoardState(
         size=9,
         pos=pos,
         opp=opp,
         obstacles=set(obstacles),
         trails=set(trails),
+        placed=placed,
         visited_vision=set(observed) if observed is not None else {
             (r, c) for r in range(9) for c in range(9)
         },
     )
     return TurnState(
-        t=0, pos=pos, opp=opp, trails=list(trails), pickup=False,
-        has_bomb=False, placed=None, strikes=0, deadline_ms=3000, board=board,
+        t=t, pos=pos, opp=opp, trails=list(trails), pickup=False,
+        has_bomb=False, placed=placed, strikes=0, deadline_ms=3000, board=board,
     )
 
 
@@ -77,6 +79,14 @@ class SurvivalStrategyTests(unittest.TestCase):
         self.assertEqual(set(state.board.legal_moves()), {"N", "S"})
         self.assertEqual(self.choose(state), "S")
 
+    def test_active_bomb_blocks_candidate_destination(self):
+        open_cells = {(4, 4), (3, 4), (4, 5)}
+        blocked = {(r, c) for r in range(9) for c in range(9)
+                   if (r, c) not in open_cells}
+        bomb = PlacedBomb(pos=(3, 4), pt=9, cd=3)
+        state = make_state(obstacles=blocked, placed=bomb, t=10)
+        self.assertEqual(set(state.board.legal_moves()), {"N", "E"})
+        self.assertEqual(self.choose(state), "E")
 
 if __name__ == "__main__":
     unittest.main()

@@ -68,24 +68,36 @@ def on_turn(
 ) -> Action:
     """Called each turn. Return `move(direction)` or `place_bomb(countdown)`."""
     board = state.board
-    legal = board.legal_moves()
-    if not legal:
+    sdk_legal = board.legal_moves()
+    if not sdk_legal:
         # The protocol expects a move even in a trapped position. This is the
         # deterministic fallback; the server will resolve its illegality.
         return move("N")
 
     current = board.pos
+    bomb_pos = state.placed.pos if state.placed is not None else None
+    # The SDK's generic move simulator does not account for an active bomb.
+    # Filter it explicitly, retaining its normal legal fallback if trapped.
+    legal = [
+        direction for direction in sdk_legal
+        if board.simulate_move(direction) != bomb_pos
+    ]
+    if not legal:
+        legal = sdk_legal
+
     # Unknown cells are deliberately excluded from the reachable-space map.
     # Only cells observed by the SDK and not known to be blocked count as safe.
     known_open = board.visited_vision - board.obstacles - board.trails
     if board.opp is not None:
         known_open.discard(board.opp)
+    if bomb_pos is not None:
+        known_open.discard(bomb_pos)
 
     opponent_reach: set[tuple[int, int]] = set()
     if board.opp is not None:
         for direction in board.legal_moves(pos=board.opp):
             target = board.simulate_move(direction, pos=board.opp)
-            if target is not None and target != current:
+            if target is not None and target != current and target != bomb_pos:
                 opponent_reach.add(target)
 
     # Reachable territory is only useful for survival when the opponent
@@ -103,7 +115,8 @@ def on_turn(
             pos = queue.popleft()
             for direction in DIRECTIONS:
                 target = board.simulate_move(direction, pos=pos)
-                if (target is None or target in blocked or target not in safe_open
+                if (target is None or target == bomb_pos or target in blocked
+                        or target not in safe_open
                         or target in seen):
                     continue
                 seen.add(target)
@@ -118,7 +131,8 @@ def on_turn(
         next_exits = 0
         for next_direction in DIRECTIONS:
             target = board.simulate_move(next_direction, pos=destination)
-            if (target is not None and target != current and target in safe_open
+            if (target is not None and target != current and target != bomb_pos
+                    and target in safe_open
                     and target not in board.trails):
                 next_exits += 1
         space = reachable_count(destination)
