@@ -33,12 +33,29 @@ from typing import Any
 from client import (
     Action,
     DIRECTIONS,
+    DIR_DELTAS,
     EndInfo,
     StartInfo,
     TurnState,
     move,
     run_agent,
 )
+
+D = tuple(DIR_DELTAS.values())
+CELLS = frozenset((r,c) for r in range(9) for c in range(9))
+def add(p,d): return p[0]+d[0],p[1]+d[1]
+NBR = {p:tuple(q for d in D if (q:=add(p,d)) in CELLS) for p in CELLS}
+def _territory_distances(start, open_):
+    found={start:0}
+    queue=deque([start])
+    while queue:
+        p=queue.popleft()
+        for q in NBR[p]:
+            if q in open_ and q not in found:
+                found[q]=found[p]+1
+                queue.append(q)
+    return found
+
 
 # Persistent state shared across all matches in a session.
 tournament_state: dict[str, Any] = {
@@ -151,6 +168,33 @@ def on_turn(
             if target in safe_open:
                 safe_next_exits += 1
         space = reachable_count(destination)
+        if board.opp is not None:
+            open_for_distance = known_open - {current} | {board.opp}
+            ours = _territory_distances(destination, open_for_distance - {board.opp})
+            theirs = _territory_distances(board.opp, open_for_distance - {destination})
+            # The opponent gets their move on this turn too, so account
+            # for our one-step head start from simulating our candidate.
+            own_first = sum(d + 1 < theirs.get(p, 100) for p, d in ours.items())
+            tied = sum(d + 1 == theirs.get(p, 100) for p, d in ours.items())
+            # Control matters most, with a small tie value and original
+            # safe reachable space as a final tie-break.
+            enemy_first = sum(ed < ours.get(p, 100) + 1 for p, ed in theirs.items())
+            # Nearby territory is easier to secure; count it without
+            # assuming any square outside remembered observations is open.
+            near_margin = sum((5 - d) * (1 if d + 1 < theirs.get(p, 100) else -1)
+                              for p, d in ours.items() if d < 5)
+            space = (4 * own_first + 2 * tied - 4 * enemy_first) * 100 + 0 * near_margin + space
+        if state.t <= 10:
+            # All candidate squares are visible and still must be legal.
+            # Upcoming visibility is a bonus, not an assumed open route.
+            gain = sum((r,c) not in board.visited_vision and (r,c) not in board.obstacles
+                       for r in range(max(0,destination[0]-2),min(board.size,destination[0]+3))
+                       for c in range(max(0,destination[1]-2),min(board.size,destination[1]+3)))
+            edge = min(destination[0],destination[1],board.size-1-destination[0],board.size-1-destination[1])
+            if board.opp is None:
+                space = space*6 + 5*gain + 3*edge
+            else:
+                space = space + 5*gain + 3*edge
         # Avoid a likely detonation, then avoid zero-exit traps before applying
         # the conservative opponent-reach penalty to non-trapped choices.
         scored.append(((-bomb_risk, int(actual_next_exits > 0), -contested,
