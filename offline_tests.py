@@ -88,5 +88,14 @@ class SurvivalStrategyTests(unittest.TestCase):
         self.assertEqual(set(state.board.legal_moves()), {"N", "E"})
         self.assertEqual(self.choose(state), "E")
 
+    def test_evades_opponent_bomb_detonation_window(self):
+        open_cells = {(4, 4), (4, 5), (5, 4)}
+        blocked = {(r, c) for r in range(9) for c in range(9)
+                   if (r, c) not in open_cells}
+        bomb = PlacedBomb(pos=(3, 4), pt=9, cd=None)
+        state = make_state(obstacles=blocked, placed=bomb, t=11)
+        self.assertEqual(set(state.board.legal_moves()), {"E", "S"})
+        self.assertEqual(self.choose(state), "S")
+
 if __name__ == "__main__":
     unittest.main()

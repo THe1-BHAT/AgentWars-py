@@ -76,6 +76,8 @@ def on_turn(
 
     current = board.pos
     bomb_pos = state.placed.pos if state.placed is not None else None
+    bomb_elapsed = state.t - state.placed.pt if state.placed is not None else -1
+    bomb_in_detonation_window = state.placed is not None and 2 <= bomb_elapsed <= 5
     # The SDK's generic move simulator does not account for an active bomb.
     # Filter it explicitly, retaining its normal legal fallback if trapped.
     legal = [
@@ -123,11 +125,21 @@ def on_turn(
                 queue.append(target)
         return len(seen)
 
-    scored: list[tuple[tuple[int, int, int], Any]] = []
+    def in_blast(coord: tuple[int, int]) -> bool:
+        if not bomb_in_detonation_window or state.placed is None:
+            return False
+        return max(abs(coord[0] - state.placed.pos[0]),
+                   abs(coord[1] - state.placed.pos[1])) <= 1
+
+    scored: list[tuple[tuple[int, int, int, int], Any]] = []
     for direction in legal:
         destination = board.simulate_move(direction)
         if destination is None:
             continue
+        contested = int(destination in opponent_reach)
+        # A contested move can leave us on the origin if the opponent also
+        # reaches the destination; account for that possibility near a bomb.
+        bomb_risk = int(in_blast(destination) or (contested and in_blast(current)))
         next_exits = 0
         for next_direction in DIRECTIONS:
             target = board.simulate_move(next_direction, pos=destination)
@@ -136,9 +148,8 @@ def on_turn(
                     and target not in board.trails):
                 next_exits += 1
         space = reachable_count(destination)
-        contested = int(destination in opponent_reach)
-        # Prefer unshared space first, then larger safe regions and more exits.
-        scored.append(((-contested, space, next_exits), direction))
+        # Avoid a likely detonation first, then prefer unshared space and exits.
+        scored.append(((-bomb_risk, -contested, space, next_exits), direction))
 
     chosen = max(scored, key=lambda item: item[0])[1] if scored else legal[0]
     return move(chosen)  # type: ignore[arg-type]
